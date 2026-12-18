@@ -26,21 +26,25 @@ const upTo = [
         value: "Software Engineering at Macquarie University",
     },
     {
-        label: "working on",
-        value: "my undergraduate thesis on LLM reasoning",
+        label: "working",
+        value: "Systems Reliability Engineering Intern at Nutanix",
+    },
+    {
+        label: "researching",
+        value: "LLM reasoning for my undergraduate thesis",
     },
     {
         label: "learning",
-        value: "Infrastructure-as-Code & Cloud infrastructure",
+        value: "virtualisation, networking & distributed storage",
     },
     {
         label: "building",
-        value: "software, homelab services & whatever interests me",
+        value: "tools and services for my homelab",
     },
 ];
 
 // bump this when the list above changes
-const upToUpdated = "2026-10-12";
+const upToUpdated = "2026-12-18";
 
 // Always the current GitHub profile picture, so it never needs updating here.
 const portraitUrl = "https://github.com/AaronMinhas.png?size=400";
@@ -64,6 +68,7 @@ const longMonth = (month: string) =>
 ---
 
 <Layout title="Aaron Minhas" description="Aaron's digital diary.">
+    <link slot="head" rel="preload" as="image" href={portraitUrl} />
     <PageContainer>
         <section class="block">
             <SectionHeading as="h1">about me</SectionHeading>

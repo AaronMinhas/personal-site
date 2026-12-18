@@ -66,6 +66,7 @@ const hasPosts =
 			type="font/woff2"
 			crossorigin
 		/>
+		<slot name="head" />
 		<title>{pageTitle}</title>
 		<script is:inline>
 			(function () {
@@ -785,6 +786,10 @@ const hasPosts =
 	}
 
 	/* square variant for portraits (data-preview-shape="square") */
+	.preview-card.square {
+		transition-duration: 100ms;
+	}
+
 	.preview-card.square img {
 		width: 200px;
 		height: 200px;
