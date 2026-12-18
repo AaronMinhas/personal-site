@@ -9,8 +9,14 @@
 // All show/position/fade/modal logic lives once in Layout.astro (initPreview),
 // keyed off [data-preview] / [data-modal] — so this component stays markup-only.
 interface Props {
-  /** Image for the hover card and modal. Leave off for a text-only modal. */
+  /** Image for the hover card and default modal image. */
   src?: string;
+  /** Optional caption over a single modal image. */
+  imageLabel?: string;
+  /** Modal-only images. Each can have a label or compare themes on a local page. */
+  modalImages?: { src: string; alt: string; label?: string; compareThemes?: boolean }[];
+  /** Technology tags displayed below the modal notes. */
+  tags?: string[];
   /** Accessibility text for the image (screen readers). */
   alt?: string;
   /** Bold heading shown above the caption in the modal. */
@@ -30,6 +36,9 @@ interface Props {
 }
 const {
   src,
+  modalImages,
+  imageLabel,
+  tags,
   alt = "",
   title,
   caption,
@@ -39,7 +48,13 @@ const {
   href,
   modal = false,
 } = Astro.props;
+const images = modalImages?.length
+  ? modalImages
+  : src && imageLabel ? [{ src, alt, label: imageLabel }] : undefined;
+const imagesData = images && JSON.stringify(images);
 const notesData = notes?.length ? JSON.stringify(notes) : undefined;
+
+const tagText = tags?.map((tag) => `[${tag}]`).join(" ");
 
 const isLink = !!href;
 const clickable = isLink || modal;
@@ -52,6 +67,9 @@ const external = isLink ? /^https?:\/\//.test(href!) : false;
       class:list={["preview-trigger", { clickable }]}
       href={href}
       data-preview={src}
+      data-modal-images={imagesData}
+      data-modal-tags={tagText}
+      aria-haspopup={modal ? "dialog" : undefined}
       data-preview-alt={alt}
       data-preview-shape={shape}
       data-preview-title={title}
@@ -68,6 +86,9 @@ const external = isLink ? /^https?:\/\//.test(href!) : false;
     <span
       class:list={["preview-trigger", { clickable }]}
       data-preview={src}
+      data-modal-images={imagesData}
+      data-modal-tags={tagText}
+      aria-haspopup={modal ? "dialog" : undefined}
       data-preview-alt={alt}
       data-preview-shape={shape}
       data-preview-title={title}

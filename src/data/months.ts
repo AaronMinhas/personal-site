@@ -7,6 +7,7 @@ export interface Month {
   notes?: string[];
   /** Optional photo for the modal and hover preview, e.g. "/images/months/2026-09.jpg". */
   photo?: string;
+  imageLabel?: string;
   photoAlt?: string;
 }
 

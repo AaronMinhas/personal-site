@@ -2,88 +2,257 @@
 import Layout from "../layouts/Layout.astro";
 import PageContainer from "../components/PageContainer.astro";
 import SectionHeading from "../components/SectionHeading.astro";
-import TagList from "../components/TagList.astro";
-import { projects } from "../data/projects";
+import Preview from "../components/Preview.astro";
+import { projects, type Project } from "../data/projects";
 
-// Static content, so the page is built once instead of on every request.
 export const prerender = true;
+
+// Show the newest year first, keeping the curated order within each year.
+const years = [...new Set(projects.map((project) => project.startYear))]
+  .sort((a, b) => b - a);
+
+function projectMeta({ startYear, endYear, course }: Project) {
+  const dates = endYear === undefined ? `since ${startYear}`
+    : endYear === startYear ? String(startYear) : `${startYear} – ${endYear}`;
+  return course ? `${dates} · ${course}` : dates;
+}
+
+function projectNotes({ details, links }: Project) {
+  const notes = [details];
+  if (links?.length) {
+    notes.push(links.map(({ label, href }) => `[${label}\u00a0↗](${href})`).join(" "));
+  }
+  return notes;
+}
 ---
 
-<Layout title="projects" description="Things Aaron Minhas has built.">
+<Layout title="projects" description="Aaron Minhas’s software and engineering projects, from warehouse packing tools to embedded control systems.">
   <PageContainer>
     <SectionHeading as="h1">projects</SectionHeading>
-    <ul class="projects">
+    <div class="timeline">
       {
-        projects.map((project) => (
-          <li>
-            <a
-              href={project.url}
-              class="project-entry"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <p class="title">{project.title}</p>
-              <p class="desc">{project.description}</p>
-              <span class="meta">
-                <TagList tags={project.tags} />
-                <span class="view">View →</span>
-              </span>
-            </a>
-          </li>
+        years.map((year) => (
+          <section class="year-group">
+            <h2>{year}</h2>
+            <ul class="projects">
+              {projects.filter((project) => project.startYear === year).map((project) => (
+                <li>
+                  <div class="heading">
+                    <h3>
+                      <Preview
+                        modal
+                        modalImages={project.images}
+                        title={project.title}
+                        meta={projectMeta(project)}
+                        caption={project.description}
+                        notes={projectNotes(project)}
+                        tags={project.tags}
+                      >
+                        {project.title}
+                      </Preview>
+                    </h3>
+                    {project.endYear === undefined && <span class="status">ongoing</span>}
+                  </div>
+                  {project.summary && <p>{project.summary}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
         ))
       }
-    </ul>
+    </div>
   </PageContainer>
 </Layout>
 
 <style>
+  .timeline {
+    --axis: 4rem;
+    padding-top: 0.75rem;
+  }
+
+  .year-group {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--axis) minmax(0, 1fr);
+    column-gap: 2.25rem;
+  }
+
+  .year-group:not(:last-child) {
+    padding-bottom: 2.75rem;
+  }
+
+  /* Each segment runs from this year's marker to the next one. */
+  .year-group:not(:last-child)::before,
+  .year-group::after {
+    content: "";
+    position: absolute;
+    left: var(--axis);
+    top: 0.8rem;
+  }
+
+  .year-group:not(:last-child)::before {
+    height: 100%;
+    width: 1px;
+    background: var(--border);
+  }
+
+  .year-group::after {
+    width: 7px;
+    height: 7px;
+    margin: -3.5px 0 0 -3px;
+    border-radius: 50%;
+    background: var(--text-faint);
+    box-shadow: 0 0 0 4px var(--bg);
+  }
+
+  h2 {
+    color: var(--text-faint);
+    font-size: 0.9rem;
+    line-height: 1.6rem;
+  }
+
   .projects {
-    list-style: none;
+    display: grid;
+    gap: 1.75rem;
+  }
+
+  .projects li {
+    position: relative;
+    margin: -0.75rem;
+    padding: 0.75rem;
+    border-radius: 4px;
+    transition: background-color 0.15s ease;
+  }
+
+  .projects li:is(:hover, :focus-within) {
+    background-color: rgba(128, 128, 128, 0.1);
+  }
+
+  .heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.1rem 0.75rem;
+  }
+
+  h3 {
+    font-weight: 600;
+  }
+
+  .status {
+    color: var(--text-faint);
+    font-size: 0.85rem;
+  }
+
+  p {
+    margin-top: 0.25rem;
+    color: var(--text-muted);
+    text-wrap: balance;
+  }
+
+  h3 :global(.preview-trigger) {
+    text-decoration: none;
+  }
+
+  /* Let the title's accessible trigger cover the whole row. */
+  h3 :global(.preview-trigger)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+  }
+
+  h3 :global(.preview-trigger:focus-visible) {
+    outline: none;
+  }
+
+  h3 :global(.preview-trigger:focus-visible)::after {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .projects li {
+      transition: none;
+    }
+  }
+
+  :global(.preview-modal:not(.text-only) figure) {
+    width: min(42rem, 100%);
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    :global(.preview-modal:not(.text-only) figure) {
+      width: min(42rem, 100%, (100dvh - 5rem) * 4 / 3);
+    }
+  }
+
+  :global(.preview-modal img) {
+    max-height: 44dvh;
+  }
+
+  :global(.preview-modal figcaption) {
+    padding: 1.1rem 1.25rem 1.25rem;
+    gap: 0.5rem;
+  }
+
+  :global(.preview-modal-head) {
+    flex-wrap: wrap;
+    gap: 0.1rem 1rem;
+  }
+
+  :global(.preview-modal-notes) {
+    border: none;
     margin: 0;
     padding: 0;
   }
 
-  .projects li {
-    margin-bottom: 0.5rem;
-  }
-
-  .project-entry {
-    display: block;
-    padding: 0.75rem;
-    margin: 0 -0.75rem;
-    border-radius: 4px;
-    text-decoration: none;
-    transition: background 0.15s ease;
-  }
-
-  .project-entry:hover {
-    background: rgba(128, 128, 128, 0.1);
-  }
-
-  .title {
-    font-weight: 600;
-    color: var(--text);
-    margin: 0 0 0.25rem;
-  }
-
-  .desc {
-    color: var(--text-muted);
-    margin: 0 0 0.5rem;
-  }
-
-  .view {
-    color: var(--text-faint);
+  :global(.preview-modal-notes p:has(a)) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-family: var(--font-mono);
     font-size: 0.9rem;
   }
 
-  .meta {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
+  :global(.preview-modal-notes a) {
+    text-wrap: balance;
   }
 
-  .project-entry:hover .view {
-    color: var(--text);
+  @media (max-width: 700px) {
+    :global(.preview-modal) {
+      padding: 3.5rem 1rem 1rem;
+    }
+
+    :global(.preview-modal-close) {
+      top: 0.25rem;
+      right: 0.5rem;
+      padding: 0.65rem;
+    }
+
+    :global(.preview-modal figcaption) {
+      padding: 1rem;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .timeline {
+      --axis: 0.25rem;
+    }
+
+    .year-group {
+      grid-template-columns: minmax(0, 1fr);
+      padding-left: 2rem;
+      row-gap: 1rem;
+    }
+
+    .year-group:not(:last-child) {
+      padding-bottom: 2rem;
+    }
+
+    .projects {
+      gap: 1.5rem;
+    }
   }
 </style>

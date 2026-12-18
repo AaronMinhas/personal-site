@@ -70,6 +70,13 @@ const hasPosts =
 		<title>{pageTitle}</title>
 		<script is:inline>
 			(function () {
+				// The two read-only homepage previews never change the visitor's theme.
+				const previewTheme = window.frameElement?.dataset.previewTheme;
+				if (previewTheme) {
+					document.documentElement.dataset.theme = previewTheme;
+					document.documentElement.style.overflow = "hidden";
+					return;
+				}
 				let theme = null;
 				try {
 					theme = localStorage.getItem("theme");
@@ -174,6 +181,7 @@ const hasPosts =
 			// Modular hover preview. Any element with a [data-preview] attribute
 			// shows a floating image card near the cursor. See Preview.astro.
 			(function initPreview() {
+				if (window.frameElement?.dataset.previewTheme) return;
 				const card = document.createElement("div");
 				card.className = "preview-card";
 				const img = document.createElement("img");
@@ -271,34 +279,214 @@ const hasPosts =
 				modal.setAttribute("aria-modal", "true");
 				modal.innerHTML =
 					'<button class="preview-modal-close" aria-label="Close">\u00d7</button>' +
-					'<figure><a class="preview-modal-image" tabindex="-1"><img alt="" /></a>' +
+					'<figure><div class="preview-media">' +
+					'<a class="preview-modal-image" tabindex="-1"><img alt="" /></a>' +
+					'<div class="preview-comparison" hidden>' +
+					'<div class="preview-pages" inert aria-hidden="true"></div>' +
+					'<input type="range" min="0" max="100" value="50" aria-label="Light mode share" aria-description="Left and right adjust the split. Up and down move the handle." /></div>' +
+					'<div class="preview-controls" hidden>' +
+					'<button type="button" aria-label="Previous image">←</button>' +
+					'<button type="button" class="preview-label-toggle" aria-controls="preview-full-label" disabled>' +
+					'<span class="preview-image-label" aria-live="polite" aria-atomic="true"></span></button>' +
+					'<span aria-live="polite" aria-atomic="true"></span>' +
+					'<button type="button" aria-label="Next image">→</button></div>' +
+					'<div id="preview-full-label" role="region" tabindex="0" aria-label="Full caption" hidden></div></div>' +
 					'<figcaption><div class="preview-modal-head">' +
 					'<a class="preview-modal-title"></a>' +
 					'<span class="preview-modal-meta"></span></div>' +
 					'<span class="preview-modal-caption"></span>' +
-					'<div class="preview-modal-notes"></div></figcaption></figure>';
+					'<div class="preview-modal-notes"></div>' +
+					'<div class="preview-modal-tags"></div></figcaption></figure>';
 				document.body.appendChild(modal);
 				const modalImg = modal.querySelector("img");
 				const modalCap = modal.querySelector("figcaption");
 				const modalTitle = modal.querySelector(".preview-modal-title");
 				const modalCapText = modal.querySelector(".preview-modal-caption");
 				const modalNotes = modal.querySelector(".preview-modal-notes");
+				const modalTags = modal.querySelector(".preview-modal-tags");
 				const modalMeta = modal.querySelector(".preview-modal-meta");
-				const modalLinks = modal.querySelectorAll("figure a");
+				const modalLinks = modal.querySelectorAll(".preview-modal-image, .preview-modal-title");
 				const modalClose = modal.querySelector(".preview-modal-close");
 				// Where keyboard focus was before the modal opened.
 				let returnFocus = null;
 
-				function openModal(src, alt, title, caption, href, notes, meta) {
-					// No image means a text-only modal (see .preview-modal.text-only).
-					modal.classList.toggle("text-only", !src);
-					if (src) {
-						modalImg.src = src;
-						modalImg.alt = alt || "";
+				const media = modal.querySelector(".preview-media");
+				const controls = modal.querySelector(".preview-controls");
+				const [previous, labelToggle, next] = controls.querySelectorAll("button");
+				const counter = controls.querySelector(":scope > span");
+				const fullLabel = media.querySelector("#preview-full-label");
+				const imageLink = media.querySelector(".preview-modal-image");
+				const comparison = media.querySelector(".preview-comparison");
+				const pages = comparison.querySelector(".preview-pages");
+				const imageLabel = modal.querySelector(".preview-image-label");
+				const split = comparison.querySelector("input");
+
+				// Fit the same desktop viewport into both halves, including on narrow screens.
+				const resizePages = new ResizeObserver(([{ contentRect }]) => {
+					const { width, height } = contentRect;
+					if (!width || !height) return;
+					const scale = Math.min(width / 924, height / 660);
+					pages.style.setProperty("--preview-width", Math.ceil(width / scale) + "px");
+					pages.style.setProperty("--page-scale", scale);
+				});
+
+				function clearPages() {
+					resizePages.disconnect();
+					pages.replaceChildren();
+					comparison.hidden = true;
+				}
+
+				function showPages(image) {
+					comparison.hidden = false;
+					split.setAttribute("aria-label", image.alt + ". Light mode share");
+					split.value = "50";
+					moveHandle(initialHandleY);
+					updateSplit();
+					resizePages.observe(comparison);
+					for (const theme of ["light", "dark"]) {
+						const frame = document.createElement("iframe");
+						frame.dataset.previewTheme = theme;
+						frame.title = theme + " mode";
+						frame.tabIndex = -1;
+						frame.src = image.src;
+						pages.appendChild(frame);
+					}
+				}
+
+				function updateSplit(x = split.valueAsNumber) {
+					comparison.style.setProperty("--split", x + "%");
+					split.setAttribute("aria-valuetext", split.value + "% light, " + (100 - split.value) + "% dark");
+				}
+				split.addEventListener("input", () => updateSplit());
+
+				// Only horizontal movement changes how much of each theme is visible.
+				const initialHandleY = 83;
+				let handleY = initialHandleY;
+				function moveHandle(y) {
+					handleY = Math.min(100, Math.max(0, y));
+					comparison.style.setProperty("--handle-y", handleY + "%");
+				}
+
+				function dragSplit(e) {
+					const rect = comparison.getBoundingClientRect();
+					const x = Math.min(100, Math.max(0, 100 * (e.clientX - rect.left) / rect.width));
+					split.valueAsNumber = x;
+					updateSplit(x);
+					moveHandle(100 * (e.clientY - rect.top) / rect.height);
+				}
+
+				comparison.addEventListener("pointerdown", (e) => {
+					if (!e.isPrimary || e.button !== 0) return;
+					e.preventDefault();
+					comparison.setPointerCapture(e.pointerId);
+					split.focus({ preventScroll: true });
+					dragSplit(e);
+				});
+				comparison.addEventListener("pointermove", (e) => {
+					if (e.isPrimary && comparison.hasPointerCapture(e.pointerId)) dragSplit(e);
+				});
+				split.addEventListener("keydown", (e) => {
+					if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+					e.preventDefault();
+					moveHandle(handleY + (e.key === "ArrowUp" ? -5 : 5));
+				});
+
+				let images = [];
+				let imageIndex = 0;
+
+				// Only offer expansion when the actual rendered caption exceeds two lines.
+				function setExpanded(expanded) {
+					fullLabel.hidden = !expanded;
+					fullLabel.textContent = expanded ? imageLabel.textContent : "";
+					labelToggle.title = expanded ? "Hide caption" : "Show full caption";
+					labelToggle.setAttribute("aria-expanded", String(expanded));
+					if (expanded) labelToggle.setAttribute("aria-label", "Hide caption");
+					else labelToggle.removeAttribute("aria-label");
+					if (expanded) fullLabel.scrollTop = 0;
+				}
+
+				function measureCaption() {
+					const clipped = imageLabel.scrollHeight > imageLabel.clientHeight + 1;
+					if (!clipped && !fullLabel.hidden) setExpanded(false);
+					labelToggle.disabled = !clipped;
+					if (clipped) {
+						labelToggle.title = fullLabel.hidden ? "Show full caption" : "Hide caption";
+						labelToggle.setAttribute("aria-expanded", String(!fullLabel.hidden));
 					} else {
+						labelToggle.removeAttribute("title");
+						labelToggle.removeAttribute("aria-expanded");
+					}
+				}
+				new ResizeObserver(measureCaption).observe(imageLabel);
+				labelToggle.addEventListener("click", () => setExpanded(fullLabel.hidden));
+				imageLink.addEventListener("click", (event) => {
+					if (fullLabel.hidden) return;
+					event.preventDefault();
+					setExpanded(false);
+				});
+
+				// Keep the arrows steady even when later photos have different proportions.
+				modalImg.addEventListener("load", () => {
+					if (images.length > 1 && imageIndex === 0 && modalImg.naturalHeight) {
+						media.style.setProperty("--gallery-ratio", modalImg.naturalWidth / modalImg.naturalHeight);
+					}
+				});
+
+				function showImage(index) {
+					if ([labelToggle, fullLabel].includes(document.activeElement)) next.focus();
+					if (!fullLabel.hidden) setExpanded(false);
+					imageIndex = (index + images.length) % images.length;
+					const image = images[imageIndex];
+					if (!comparison.hidden) clearPages();
+					imageLabel.textContent = image.label?.trim() || "";
+					labelToggle.hidden = !imageLabel.textContent;
+					requestAnimationFrame(measureCaption);
+					imageLink.hidden = !!image.compareThemes;
+					if (image.compareThemes) {
 						modalImg.removeAttribute("src");
+						showPages(image);
+					} else {
+						modalImg.alt = image.alt || "";
+						modalImg.src = image.src;
 					}
 
+					// Clicking a gallery image opens the original at full resolution.
+					if (images.length > 1 && !modalTitle.hasAttribute("href")) {
+						imageLink.href = image.src;
+						imageLink.target = "_blank";
+						imageLink.rel = "noopener noreferrer";
+						imageLink.title = "Open full size";
+					}
+					counter.textContent = (imageIndex + 1) + " / " + images.length;
+				}
+
+				previous.addEventListener("click", () => showImage(imageIndex - 1));
+				next.addEventListener("click", () => showImage(imageIndex + 1));
+
+				let swipeStart = null;
+				media.addEventListener("touchstart", (e) => {
+					swipeStart = images.length > 1 && fullLabel.hidden && e.touches.length === 1 && imageLink.contains(e.target)
+						? e.touches[0] : null;
+				}, { passive: true });
+				media.addEventListener("touchcancel", () => { swipeStart = null; });
+				media.addEventListener("touchend", (e) => {
+					if (!swipeStart) return;
+					const dx = e.changedTouches[0].clientX - swipeStart.clientX;
+					const dy = e.changedTouches[0].clientY - swipeStart.clientY;
+					swipeStart = null;
+					if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+						showImage(imageIndex + (dx < 0 ? 1 : -1));
+					}
+				});
+
+				function openModal(trigger) {
+					const { preview: src, previewAlt: alt, previewTitle: title,
+						previewCaption: caption, previewNotes: notes, previewMeta: meta,
+						modalTags: tags, modalImages } = trigger.dataset;
+					const href = trigger.getAttribute("href");
+					modalTags.textContent = tags || "";
+					images = modalImages ? JSON.parse(modalImages) : src ? [{ src, alt }] : [];
+					modal.classList.toggle("text-only", images.length === 0);
 					// Without an href the anchors are inert, so they read as plain content.
 					modalLinks.forEach((link) => {
 						if (href) {
@@ -309,6 +497,21 @@ const hasPosts =
 							link.removeAttribute("href");
 						}
 					});
+
+					imageLink.removeAttribute("title");
+					media.style.removeProperty("--gallery-ratio");
+					const hasLabels = images.some((image) => image.label?.trim());
+					controls.hidden = images.length < 2 && !hasLabels;
+					controls.classList.toggle("labelled", hasLabels);
+					controls.classList.toggle("single", images.length === 1);
+					if (images.length) {
+						showImage(0);
+					} else {
+						clearPages();
+						imageLabel.textContent = "";
+						modalImg.removeAttribute("src");
+						modalImg.alt = "";
+					}
 
 					if (title) {
 						modalTitle.textContent = title;
@@ -356,10 +559,10 @@ const hasPosts =
 
 					modalCap.style.display =
 						title || capText || paragraphs.length ? "" : "none";
-					modal.querySelector("figure").scrollTop = 0;
 					modal.setAttribute("aria-label", title || capText || "Preview");
-					returnFocus = document.activeElement;
+					returnFocus = trigger;
 					modal.classList.add("open");
+					modal.querySelector("figure").scrollTop = 0;
 					// Keep the page behind from scrolling, and move focus inside.
 					root.style.overflow = "hidden";
 					modalClose.focus();
@@ -369,8 +572,10 @@ const hasPosts =
 				function closeModal() {
 					if (!modal.classList.contains("open")) return;
 					modal.classList.remove("open");
+					if (!fullLabel.hidden) setExpanded(false);
+					clearPages();
 					root.style.overflow = "";
-					if (returnFocus && returnFocus.focus) returnFocus.focus();
+					if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
 					returnFocus = null;
 				}
 
@@ -380,15 +585,7 @@ const hasPosts =
 					// Leave modified clicks alone so a link trigger can still open in a new tab.
 					if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 					e.preventDefault();
-					openModal(
-						t.getAttribute("data-preview"),
-						t.getAttribute("data-preview-alt"),
-						t.getAttribute("data-preview-title"),
-						t.getAttribute("data-preview-caption"),
-						t.getAttribute("href"),
-						t.getAttribute("data-preview-notes"),
-						t.getAttribute("data-preview-meta"),
-					);
+					openModal(t);
 				});
 				// Non-link triggers are role="button", so give them button keys.
 				document.addEventListener("keydown", (e) => {
@@ -406,14 +603,31 @@ const hasPosts =
 				});
 				window.addEventListener("keydown", (e) => {
 					if (!modal.classList.contains("open")) return;
-					if (e.key === "Escape") closeModal();
+					if (e.key === "Escape") {
+						if (fullLabel.hidden) closeModal();
+						else {
+							setExpanded(false);
+							labelToggle.focus();
+						}
+						return;
+					}
+					if (e.target !== split && images.length > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+						e.preventDefault();
+						showImage(imageIndex + (e.key === "ArrowRight" ? 1 : -1));
+					}
 					// Keep Tab cycling through the modal's own controls.
 					if (e.key === "Tab") {
-						const stops = [
-							modalClose,
-							modalTitle,
-							...modalNotes.querySelectorAll("a"),
-						].filter((el) => el === modalClose || el.hasAttribute("href"));
+						const stops = [modalClose];
+						if (!comparison.hidden) stops.push(split);
+						if (images.length > 1) stops.push(previous);
+						if (!controls.hidden && !labelToggle.hidden && !labelToggle.disabled) stops.push(labelToggle);
+						if (!fullLabel.hidden) stops.push(fullLabel);
+						if (images.length > 1) {
+							stops.push(next);
+							if (!imageLink.hidden && !modalTitle.hasAttribute("href")) stops.push(imageLink);
+						}
+						if (modalTitle.hasAttribute("href")) stops.push(modalTitle);
+						stops.push(...modalNotes.querySelectorAll("a"));
 						const index = stops.indexOf(document.activeElement);
 						const step = e.shiftKey ? -1 : 1;
 						e.preventDefault();
@@ -931,6 +1145,17 @@ const hasPosts =
 		text-decoration-color: var(--link);
 	}
 
+	.preview-modal-tags:empty {
+		display: none;
+	}
+
+	.preview-modal-tags {
+		margin-top: 0.65rem;
+		color: var(--text-faint);
+		font-size: 0.8rem;
+		word-spacing: 0.15rem;
+	}
+
 	/* linked modals: a faint arrow on the title is the only hint at rest */
 	.preview-modal-title[href]::after {
 		content: " \2197";
@@ -944,7 +1169,204 @@ const hasPosts =
 		color: var(--link);
 	}
 
-	.preview-modal-image {
+	.preview-media {
+		position: relative;
+		--control-size: max(44px, 2.8rem);
+		--control-inset: 0.7rem;
+	}
+
+	.preview-media:has(.preview-controls:not([hidden], .single)) img {
+		aspect-ratio: var(--gallery-ratio, auto);
+		max-height: calc(100dvh - 5rem);
+		touch-action: pan-y pinch-zoom;
+	}
+
+	.preview-controls:not([hidden]) {
+		position: absolute;
+		bottom: var(--control-inset);
+		left: 50%;
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		gap: 0.2rem;
+		background: rgba(18, 18, 18, 0.82);
+		border-radius: 2rem;
+		color: white;
+		font-size: 0.8rem;
+		white-space: nowrap;
+	}
+
+	.preview-controls > button:not(.preview-label-toggle) {
+		flex-shrink: 0;
+		width: var(--control-size);
+		height: var(--control-size);
+		border-radius: 50%;
+		font-size: 1.2rem;
+		color: inherit;
+	}
+
+	.preview-controls button:enabled:is(:hover, :focus-visible) {
+		background: rgba(255, 255, 255, 0.17);
+	}
+
+	.preview-modal-image[title] {
+		cursor: zoom-in;
+	}
+
+	/* Leave room for the shared controls below diagram legends. */
+	.preview-media:has(.preview-controls:not([hidden], .single)) .preview-modal-image img[src$=".svg"] {
+		padding-bottom: calc(var(--control-size) + var(--control-inset));
+		background: #0d1117;
+	}
+
+	/* Reserve space once per gallery, so tapping Next always hits the same target. */
+	.preview-controls.labelled {
+		width: min(24.5rem, 100% - 2 * var(--control-inset));
+		justify-content: space-between;
+	}
+
+	.preview-controls.single {
+		width: max-content;
+		max-width: calc(100% - 2 * var(--control-inset));
+	}
+
+	.preview-controls.single > :not(.preview-label-toggle) {
+		display: none;
+	}
+
+	.preview-label-toggle {
+		flex: 1;
+		min-width: 0;
+		height: var(--control-size);
+		color: inherit;
+		border-radius: 2rem;
+	}
+
+	.preview-controls.single .preview-label-toggle {
+		padding-inline: 0.85rem;
+	}
+
+	.preview-image-label {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-wrap: balance;
+		line-height: 1.35;
+	}
+
+	.preview-label-toggle[aria-expanded="true"] {
+		position: relative;
+	}
+
+	.preview-label-toggle[aria-expanded="true"] .preview-image-label {
+		visibility: hidden;
+	}
+
+	.preview-label-toggle[aria-expanded="true"]::after {
+		content: "Hide caption";
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-content: center;
+		white-space: normal;
+		line-height: 1.2;
+	}
+
+	.preview-controls.labelled > span {
+		margin-left: 0.45rem;
+		color: #ccc;
+	}
+
+	#preview-full-label {
+		position: absolute;
+		inset: auto var(--control-inset) calc(var(--control-size) + 2 * var(--control-inset));
+		max-height: calc(100% - var(--control-size) - 3 * var(--control-inset));
+		overflow: auto;
+		overscroll-behavior: contain;
+		overflow-wrap: anywhere;
+		background: rgb(18 18 18 / 94%);
+		color: white;
+		padding: 0.65rem 1rem;
+		border-radius: 0.75rem;
+		font-size: 0.9rem;
+	}
+
+	.preview-comparison {
+		position: relative;
+		width: 100%;
+		aspect-ratio: 7 / 5;
+		max-height: 44dvh;
+		overflow: hidden;
+		cursor: move;
+		touch-action: pinch-zoom;
+		user-select: none;
+	}
+
+	.preview-pages iframe {
+		position: absolute;
+		inset: 0;
+		width: var(--preview-width, 924px);
+		height: 660px;
+		transform: scale(var(--page-scale, 1));
+		transform-origin: top left;
+		pointer-events: none;
+	}
+
+	.preview-pages iframe[data-preview-theme="dark"] {
+		clip-path: inset(0 0 0 var(--split));
+	}
+
+	/* Pointer drags use the whole image. The native range handles keyboard input. */
+	.preview-comparison input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.preview-comparison::before,
+	.preview-comparison::after {
+		content: "";
+		position: absolute;
+		left: var(--split);
+		pointer-events: none;
+		background: white;
+		box-shadow: 0 1px 6px #0004;
+		z-index: 1;
+	}
+
+	.preview-comparison::before {
+		top: 0;
+		bottom: 0;
+		width: 1px;
+	}
+
+	.preview-comparison::after {
+		content: "‹ ›";
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		top: clamp(1.15rem, var(--handle-y), 100% - 1.15rem);
+		left: clamp(1.15rem, var(--split), 100% - 1.15rem);
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+		color: #161616;
+		font: bold 1.05rem/1 system-ui, sans-serif;
+	}
+
+	.preview-comparison:has(input:focus-visible)::after {
+		outline: 2px solid var(--link);
+		outline-offset: 2px;
+	}
+
+	.preview-modal-image:not([hidden]) {
 		display: block;
 	}
 
@@ -958,6 +1380,8 @@ const hasPosts =
 
 	.preview-modal-close {
 		position: absolute;
+		min-width: 44px;
+		min-height: 44px;
 		top: 1rem;
 		right: 1.25rem;
 		background: none;
@@ -970,7 +1394,21 @@ const hasPosts =
 		opacity: 0.8;
 	}
 
-	.preview-modal-close:hover {
+	.preview-modal-close:is(:hover, :focus-visible) {
 		opacity: 1;
+	}
+
+	.preview-modal-image[href]:focus-visible {
+		outline: 2px solid var(--link);
+		outline-offset: -3px;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.preview-modal,
+		.preview-modal *,
+		.preview-card,
+		.preview-card img {
+			transition: none;
+		}
 	}
 </style>

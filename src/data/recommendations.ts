@@ -3,6 +3,7 @@ export interface Recommendation {
   description: string;
   url: string;
   preview?: string;
+  imageLabel?: string;
   /** Official logo shown after the title, e.g. "/images/logos/obsidian.webp". */
   logo?: string;
   /**
