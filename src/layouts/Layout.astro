@@ -331,9 +331,8 @@ const hasPosts =
 					pages.style.setProperty("--page-scale", scale);
 				});
 
-				function clearPages() {
+				function hidePages() {
 					resizePages.disconnect();
-					pages.replaceChildren();
 					comparison.hidden = true;
 				}
 
@@ -344,14 +343,27 @@ const hasPosts =
 					moveHandle(initialHandleY);
 					updateSplit();
 					resizePages.observe(comparison);
-					for (const theme of ["light", "dark"]) {
+					preparePages(image.src);
+				}
+
+				// Keep both copies mounted between opens and reveal them together.
+				async function preparePages(src) {
+					if (pages.dataset.src === src) return;
+					pages.dataset.src = src;
+					pages.classList.remove("ready");
+					pages.replaceChildren();
+					await Promise.all(["light", "dark"].map(async (theme) => {
 						const frame = document.createElement("iframe");
 						frame.dataset.previewTheme = theme;
 						frame.title = theme + " mode";
 						frame.tabIndex = -1;
-						frame.src = image.src;
+						const loaded = new Promise((resolve) => frame.onload = resolve);
+						frame.src = src;
 						pages.appendChild(frame);
-					}
+						await loaded;
+						await frame.contentDocument?.fonts.ready;
+					}));
+					if (pages.dataset.src === src) pages.classList.add("ready");
 				}
 
 				function updateSplit(x = split.valueAsNumber) {
@@ -449,10 +461,13 @@ const hasPosts =
 					const covers = [];
 					for (const trigger of document.querySelectorAll("[data-modal-images]")) {
 						const [cover] = JSON.parse(trigger.dataset.modalImages);
-						if (!cover?.preview) continue;
-						covers.push(cover);
+						if (!cover?.preview && !cover?.compareThemes) continue;
+						const warmCover = () => cover.compareThemes
+							? preparePages(cover.src)
+							: prepare(cover, "high");
+						if (cover.preview) covers.push(cover);
 						for (const event of ["pointerenter", "focus"]) {
-							trigger.addEventListener(event, () => prepare(cover, "high"));
+							trigger.addEventListener(event, warmCover);
 						}
 					}
 					if (covers.length) {
@@ -489,7 +504,7 @@ const hasPosts =
 					if (!fullLabel.hidden) setExpanded(false);
 					imageIndex = (index + images.length) % images.length;
 					const image = images[imageIndex];
-					if (!comparison.hidden) clearPages();
+					if (!comparison.hidden) hidePages();
 					imageLink.hidden = !!image.compareThemes;
 					if (image.preview) {
 						const { photo, ready } = prepare(image, "high");
@@ -582,7 +597,7 @@ const hasPosts =
 					if (images.length) {
 						showImage(0);
 					} else {
-						clearPages();
+						hidePages();
 						imageLabel.textContent = "";
 						modalImg.removeAttribute("src");
 						modalImg.alt = "";
@@ -662,7 +677,7 @@ const hasPosts =
 						panel = null;
 					}
 					if (!fullLabel.hidden) setExpanded(false);
-					clearPages();
+					hidePages();
 					root.style.overflow = "";
 					if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
 					returnFocus = null;
@@ -1385,6 +1400,8 @@ const hasPosts =
 	}
 
 	.preview-comparison {
+		--split: 50%;
+		background: linear-gradient(to right, #fcfcfb var(--split), #0f0f0f var(--split));
 		position: relative;
 		width: 100%;
 		aspect-ratio: 7 / 5;
@@ -1393,6 +1410,15 @@ const hasPosts =
 		cursor: move;
 		touch-action: pinch-zoom;
 		user-select: none;
+	}
+
+	.preview-pages {
+		opacity: 0;
+		transition: opacity 120ms ease;
+	}
+
+	.preview-pages.ready {
+		opacity: 1;
 	}
 
 	.preview-pages iframe {
