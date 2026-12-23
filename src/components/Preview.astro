@@ -14,7 +14,16 @@ interface Props {
   /** Optional caption over a single modal image. */
   imageLabel?: string;
   /** Modal-only images. Each can have a label or compare themes on a local page. */
-  modalImages?: { src: string; alt: string; label?: string; compareThemes?: boolean }[];
+  modalImages?: {
+    src: string;
+    alt: string;
+    label?: string;
+    compareThemes?: boolean;
+    preview?: string;
+    ratio?: number;
+  }[];
+  /** ID of an interactive panel to show in place of the modal image. */
+  modalPanel?: string;
   /** Technology tags displayed below the modal notes. */
   tags?: string[];
   /** Accessibility text for the image (screen readers). */
@@ -37,6 +46,7 @@ interface Props {
 const {
   src,
   modalImages,
+  modalPanel,
   imageLabel,
   tags,
   alt = "",
@@ -68,6 +78,7 @@ const external = isLink ? /^https?:\/\//.test(href!) : false;
       href={href}
       data-preview={src}
       data-modal-images={imagesData}
+      data-modal-panel={modalPanel}
       data-modal-tags={tagText}
       aria-haspopup={modal ? "dialog" : undefined}
       data-preview-alt={alt}
@@ -87,6 +98,7 @@ const external = isLink ? /^https?:\/\//.test(href!) : false;
       class:list={["preview-trigger", { clickable }]}
       data-preview={src}
       data-modal-images={imagesData}
+      data-modal-panel={modalPanel}
       data-modal-tags={tagText}
       aria-haspopup={modal ? "dialog" : undefined}
       data-preview-alt={alt}

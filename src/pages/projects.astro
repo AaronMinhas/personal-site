@@ -2,10 +2,15 @@
 import Layout from "../layouts/Layout.astro";
 import PageContainer from "../components/PageContainer.astro";
 import SectionHeading from "../components/SectionHeading.astro";
+import HomelabMap from "../components/HomelabMap.astro";
 import Preview from "../components/Preview.astro";
 import { projects, type Project } from "../data/projects";
 
+import gallery from "../generated/gallery.json";
+
 export const prerender = true;
+
+const previews: Record<string, { preview: string; ratio: number }> = gallery;
 
 // Show the newest year first, keeping the curated order within each year.
 const years = [...new Set(projects.map((project) => project.startYear))]
@@ -18,7 +23,7 @@ function projectMeta({ startYear, endYear, course }: Project) {
 }
 
 function projectNotes({ details, links }: Project) {
-  const notes = [details];
+  const notes = details ? [details] : [];
   if (links?.length) {
     notes.push(links.map(({ label, href }) => `[${label}\u00a0↗](${href})`).join(" "));
   }
@@ -41,12 +46,13 @@ function projectNotes({ details, links }: Project) {
                     <h3>
                       <Preview
                         modal
-                        modalImages={project.images}
+                        modalPanel={project.panel}
+                        modalImages={project.images?.map((image) => ({ ...image, ...previews[image.src] }))}
                         title={project.title}
                         meta={projectMeta(project)}
-                        caption={project.description}
+                        caption={project.panel ? undefined : project.description}
                         notes={projectNotes(project)}
-                        tags={project.tags}
+                        tags={project.panel ? undefined : project.tags}
                       >
                         {project.title}
                       </Preview>
@@ -62,6 +68,9 @@ function projectNotes({ details, links }: Project) {
       }
     </div>
   </PageContainer>
+  {projects.map((project) => project.panel === "homelab" && (
+    <HomelabMap overview={project.description} />
+  ))}
 </Layout>
 
 <style>

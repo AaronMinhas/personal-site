@@ -8,11 +8,16 @@
     "preview": "astro preview",
     "astro": "astro",
     "screenshot": "node scripts/screenshot.mjs",
-    "card": "node scripts/card.mjs"
+    "card": "node scripts/card.mjs",
+    "prebuild": "node scripts/gallery.mjs",
+    "predev": "node scripts/gallery.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^12.6.9",
     "@astrojs/mdx": "^4.3.13",
     "astro": "^5.15.3"
+  },
+  "devDependencies": {
+    "sharp": "^0.34.5"
   }
 }

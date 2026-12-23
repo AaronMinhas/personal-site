@@ -298,7 +298,7 @@ const hasPosts =
 					'<div class="preview-modal-notes"></div>' +
 					'<div class="preview-modal-tags"></div></figcaption></figure>';
 				document.body.appendChild(modal);
-				const modalImg = modal.querySelector("img");
+				let modalImg = modal.querySelector("img");
 				const modalCap = modal.querySelector("figcaption");
 				const modalTitle = modal.querySelector(".preview-modal-title");
 				const modalCapText = modal.querySelector(".preview-modal-caption");
@@ -309,6 +309,7 @@ const hasPosts =
 				const modalClose = modal.querySelector(".preview-modal-close");
 				// Where keyboard focus was before the modal opened.
 				let returnFocus = null;
+				let panel = null;
 
 				const media = modal.querySelector(".preview-media");
 				const controls = modal.querySelector(".preview-controls");
@@ -425,30 +426,98 @@ const hasPosts =
 					setExpanded(false);
 				});
 
-				// Keep the arrows steady even when later photos have different proportions.
-				modalImg.addEventListener("load", () => {
-					if (images.length > 1 && imageIndex === 0 && modalImg.naturalHeight) {
-						media.style.setProperty("--gallery-ratio", modalImg.naturalWidth / modalImg.naturalHeight);
+				// Decode ahead of navigation. Reuse the same request on a fast click.
+				const prepared = new Map();
+				const saveData = navigator.connection?.saveData;
+				function prepare(image, priority = "low") {
+					if (!prepared.has(image.preview)) {
+						const photo = new Image();
+						photo.fetchPriority = priority;
+						photo.src = image.preview;
+						const ready = photo.decode().catch(async () => {
+							photo.src = image.src;
+							await photo.decode();
+						}).catch(() => prepared.delete(image.preview));
+						prepared.set(image.preview, { photo, ready });
 					}
-				});
+					const entry = prepared.get(image.preview);
+					if (priority === "high") entry.photo.fetchPriority = priority;
+					return entry;
+				}
 
-				function showImage(index) {
+				if (!saveData) {
+					const covers = [];
+					for (const trigger of document.querySelectorAll("[data-modal-images]")) {
+						const [cover] = JSON.parse(trigger.dataset.modalImages);
+						if (!cover?.preview) continue;
+						covers.push(cover);
+						for (const event of ["pointerenter", "focus"]) {
+							trigger.addEventListener(event, () => prepare(cover, "high"));
+						}
+					}
+					if (covers.length) {
+						const warm = () => covers.forEach((cover) => prepare(cover));
+						if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 1200 });
+						else setTimeout(warm, 200);
+					}
+				}
+
+				let requestId = 0;
+				let fade;
+				function displayPhoto(photo, alt) {
+					fade?.cancel();
+					const old = modalImg;
+					photo.alt = alt;
+					photo.removeAttribute("aria-hidden");
+					photo.classList.remove("outgoing");
+					imageLink.replaceChildren(photo);
+					modalImg = photo;
+					if (old !== photo && old.hasAttribute("src") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+						old.classList.add("outgoing");
+						old.setAttribute("aria-hidden", "true");
+						imageLink.append(old);
+						fade = old.animate({ opacity: [1, 0] }, 140);
+						fade.onfinish = () => {
+							if (old !== modalImg) old.remove();
+						};
+					}
+				}
+
+				async function showImage(index) {
+					const id = ++requestId;
 					if ([labelToggle, fullLabel].includes(document.activeElement)) next.focus();
 					if (!fullLabel.hidden) setExpanded(false);
 					imageIndex = (index + images.length) % images.length;
 					const image = images[imageIndex];
 					if (!comparison.hidden) clearPages();
-					imageLabel.textContent = image.label?.trim() || "";
-					labelToggle.hidden = !imageLabel.textContent;
-					requestAnimationFrame(measureCaption);
 					imageLink.hidden = !!image.compareThemes;
-					if (image.compareThemes) {
+					if (image.preview) {
+						const { photo, ready } = prepare(image, "high");
+						if (!saveData) {
+							for (const offset of [1, -1]) {
+								const neighbor = images[(imageIndex + offset + images.length) % images.length];
+								if (neighbor.preview) prepare(neighbor);
+							}
+						}
+						// Keep the current caption and full-size link until the new photo is ready.
+						if (!modalImg.hasAttribute("src")) updateControls(image);
+						await ready;
+						if (id !== requestId) return;
+						displayPhoto(photo, image.alt);
+					} else if (image.compareThemes) {
 						modalImg.removeAttribute("src");
 						showPages(image);
 					} else {
 						modalImg.alt = image.alt || "";
 						modalImg.src = image.src;
 					}
+					updateControls(image);
+				}
+
+				function updateControls(image) {
+					imageLabel.textContent = image.label?.trim() || "";
+					labelToggle.hidden = !imageLabel.textContent;
+					requestAnimationFrame(measureCaption);
 
 					// Clicking a gallery image opens the original at full resolution.
 					if (images.length > 1 && !modalTitle.hasAttribute("href")) {
@@ -486,7 +555,12 @@ const hasPosts =
 					const href = trigger.getAttribute("href");
 					modalTags.textContent = tags || "";
 					images = modalImages ? JSON.parse(modalImages) : src ? [{ src, alt }] : [];
-					modal.classList.toggle("text-only", images.length === 0);
+					panel = trigger.dataset.modalPanel ? document.getElementById(trigger.dataset.modalPanel) : null;
+					if (panel) {
+						media.after(panel);
+						panel.hidden = false;
+					}
+					modal.classList.toggle("text-only", !panel && images.length === 0);
 					// Without an href the anchors are inert, so they read as plain content.
 					modalLinks.forEach((link) => {
 						if (href) {
@@ -500,6 +574,7 @@ const hasPosts =
 
 					imageLink.removeAttribute("title");
 					media.style.removeProperty("--gallery-ratio");
+					if (images[0]?.ratio) media.style.setProperty("--gallery-ratio", images[0].ratio);
 					const hasLabels = images.some((image) => image.label?.trim());
 					controls.hidden = images.length < 2 && !hasLabels;
 					controls.classList.toggle("labelled", hasLabels);
@@ -572,6 +647,20 @@ const hasPosts =
 				function closeModal() {
 					if (!modal.classList.contains("open")) return;
 					modal.classList.remove("open");
+					requestId++;
+					if (images[0]?.preview) {
+						fade?.cancel();
+						modalImg = new Image();
+						modalImg.alt = "";
+						imageLink.replaceChildren(modalImg);
+					}
+					if (panel) {
+						panel.hidden = true;
+						if (location.hash === "#" + panel.id) {
+							history.replaceState(history.state, "", location.pathname + location.search);
+						}
+						panel = null;
+					}
 					if (!fullLabel.hidden) setExpanded(false);
 					clearPages();
 					root.style.overflow = "";
@@ -618,6 +707,7 @@ const hasPosts =
 					// Keep Tab cycling through the modal's own controls.
 					if (e.key === "Tab") {
 						const stops = [modalClose];
+						if (panel) stops.push(...panel.querySelectorAll("button:not(:disabled)"));
 						if (!comparison.hidden) stops.push(split);
 						if (images.length > 1) stops.push(previous);
 						if (!controls.hidden && !labelToggle.hidden && !labelToggle.disabled) stops.push(labelToggle);
@@ -1367,7 +1457,15 @@ const hasPosts =
 	}
 
 	.preview-modal-image:not([hidden]) {
+		position: relative;
 		display: block;
+	}
+
+	.preview-modal-image img.outgoing {
+		position: absolute;
+		inset: 0;
+		height: 100%;
+		pointer-events: none;
 	}
 
 	.preview-modal-image[href] img {

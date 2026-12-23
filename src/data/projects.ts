@@ -5,7 +5,8 @@ export interface Project {
   course?: string;
   summary?: string;
   description: string;
-  details: string;
+  details?: string;
+  panel?: "homelab";
   images?: { src: string; alt: string; label?: string; compareThemes?: boolean }[];
   links?: { label: string; href: string }[];
   tags: string[];
@@ -16,10 +17,9 @@ export const projects: Project[] = [
     title: "Homelab",
     summary: "My self-hosted infrastructure.",
     startYear: 2025,
+    panel: "homelab",
     description:
-      "I run Jellyfin and Home Assistant on Linux virtual machines hosted on ESXi. They share storage on a Synology NAS.",
-    details:
-      "I set up DNS and Traefik so I can reach each service by name over HTTPS. Uptime Kuma lets me know when a service goes down.",
+      "I run a media server and home automation on separate virtual machines. My media library lives on shared storage.",
     tags: ["linux", "esxi", "docker", "traefik"],
   },
   {
