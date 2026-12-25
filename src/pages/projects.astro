@@ -10,7 +10,7 @@ import gallery from "../generated/gallery.json";
 
 export const prerender = true;
 
-const previews: Record<string, { preview: string; ratio: number }> = gallery;
+const previews: Record<string, { preview?: string; ratio: number }> = gallery;
 
 // Show the newest year first, keeping the curated order within each year.
 const years = [...new Set(projects.map((project) => project.startYear))]

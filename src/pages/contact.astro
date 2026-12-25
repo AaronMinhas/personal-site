@@ -51,6 +51,17 @@ export const prerender = true;
 
   .email a {
     color: var(--text);
+    text-decoration: underline;
+    text-decoration-color: var(--text-faint);
+    text-underline-offset: 3px;
+    transition:
+      color 0.15s ease,
+      text-decoration-color 0.15s ease;
+  }
+
+  .email a:hover {
+    color: var(--link);
+    text-decoration-color: var(--link);
   }
 
   .links {

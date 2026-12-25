@@ -26,7 +26,10 @@ export default defineConfig({
   // Pre-built pages are written as /projects.html, which Cloudflare serves at
   // /projects with no redirect, matching the site's slash-less links.
   build: {
-    format: 'file'
+    format: 'file',
+    // The CSS is a few KB, so carrying it in each page saves the extra request
+    // that would otherwise hold up the first paint.
+    inlineStylesheets: 'always'
   },
   trailingSlash: 'never',
   integrations: [mdx()],

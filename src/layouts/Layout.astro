@@ -13,6 +13,9 @@ const pageTitle = title;
 const pageDescription =
 	description ?? "The personal website of Aaron Minhas.";
 import "../styles/global.css";
+import monoFont from "../assets/fonts/JetBrainsMono-Medium.latin.woff2?url";
+import monoBoldFont from "../assets/fonts/JetBrainsMono-SemiBold.latin.woff2?url";
+import proseFont from "../assets/fonts/Libron-Regular.latin.woff2?url";
 import { getCollection } from "astro:content";
 
 // Pre-built pages report their file path ("/projects.html"), so normalise to
@@ -49,23 +52,25 @@ const hasPosts =
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={pageDescription} />
 		{canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
-		<meta name="twitter:card" content="summary" />
-		<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=2" />
-		<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
-		<link
-			rel="preload"
-			href="/fonts/jetbrains-mono/JetBrainsMono-Medium.woff2"
-			as="font"
-			type="font/woff2"
-			crossorigin
-		/>
-		<link
-			rel="preload"
-			href="/fonts/libron/Libron-Regular.woff2"
-			as="font"
-			type="font/woff2"
-			crossorigin
-		/>
+		{/* Shown when a link to the site is shared, e.g. on LinkedIn or in chats. */}
+		<meta property="og:image" content={new URL("/og.png", Astro.site).href} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="Aaron Minhas, a software engineering student who likes understanding how things work" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=3" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
+		{
+			[monoFont, proseFont, monoBoldFont].map((href) => (
+				<link
+					rel="preload"
+					href={href}
+					as="font"
+					type="font/woff2"
+					crossorigin
+				/>
+			))
+		}
 		<slot name="head" />
 		<title>{pageTitle}</title>
 		<script is:inline>
@@ -75,84 +80,36 @@ const hasPosts =
 				if (previewTheme) {
 					document.documentElement.dataset.theme = previewTheme;
 					document.documentElement.style.overflow = "hidden";
+					document.documentElement.style.scrollbarGutter = "auto";
 					return;
 				}
-				let theme = null;
-				try {
-					theme = localStorage.getItem("theme");
-				} catch (e) {
-					/* storage blocked: fall back to the system setting */
+				const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+				function syncTheme() {
+					let theme = null;
+					try {
+						theme = localStorage.getItem("theme");
+					} catch (e) {
+						/* storage blocked: fall back to the system setting */
+					}
+					if (!theme) theme = systemDark.matches ? "dark" : "light";
+					document.documentElement.setAttribute("data-theme", theme);
 				}
-				if (!theme) {
-					theme = window.matchMedia("(prefers-color-scheme: dark)").matches
-						? "dark"
-						: "light";
-				}
-				document.documentElement.setAttribute("data-theme", theme);
+				syncTheme();
+
+				// This page may have been rendered ahead of the visit, restored by the
+				// Back button or left open in another tab when the theme changed.
+				document.addEventListener("prerenderingchange", syncTheme);
+				window.addEventListener("storage", syncTheme);
+				window.addEventListener("pageshow", (e) => {
+					if (e.persisted) syncTheme();
+				});
+				systemDark.addEventListener("change", syncTheme);
 			})();
 		</script>
-	</head>
-	<body>
-		<header class="navbar">
-			<a href="/" class="name">Aaron</a>
-			<nav>
-				{
-					hasPosts && (
-						<a
-							href="/blog"
-							class:list={[{ active: pathname.startsWith("/blog") }]}
-						>
-							writing
-						</a>
-					)
-				}
-				<a
-					href="/recommendations"
-					class:list={[
-						{ active: pathname.startsWith("/recommendations") },
-					]}>recommendations</a
-				>
-				<a
-					href="/projects"
-					class:list={[
-						{ active: pathname === "/projects" },
-					]}>projects</a
-				>
-				<a
-					href="/contact"
-					class:list={[
-						{ active: pathname === "/contact" },
-					]}>contact</a
-				>
-				<button id="theme-toggle" class="toggle">invert</button>
-			</nav>
-		</header>
-		<slot />
-		<footer class="site-footer">
-			<div class="footer-row">
-				<span>© {years} Aaron Minhas</span>
-				<div class="footer-links">
-					{
-						__BUILD_COMMIT__ && (
-							<span>
-								built from{" "}
-								<a
-									href={`${repoUrl}/commit/${__BUILD_COMMIT__}`}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									{__BUILD_COMMIT__.slice(0, 7)}
-								</a>
-							</span>
-						)
-					}
-					<a href={repoUrl} target="_blank" rel="noopener noreferrer">
-						source
-					</a>
-				</div>
-			</div>
-		</footer>
-		<script is:inline>
+		{/* Bundled, minified and cached between pages. It sits in the head so it
+		    runs before component scripts that open the modal (HomelabMap). */}
+		<script>
+			// @ts-nocheck: plain JavaScript
 			// Theme toggle: curtain-slide swap via the View Transitions API.
 			const toggle = document.getElementById("theme-toggle");
 			const root = document.documentElement;
@@ -178,55 +135,139 @@ const hasPosts =
 				document.startViewTransition(() => applyTheme(next));
 			});
 
+			const inComparison = !!window.frameElement?.dataset.previewTheme;
+			const saveData = navigator.connection?.saveData;
+
+			// Run low-priority work once the page is on screen and idle.
+			function whenIdle(work) {
+				const queue = () => {
+					if (window.requestIdleCallback) requestIdleCallback(work, { timeout: 1200 });
+					else setTimeout(work, 200);
+				};
+				if (document.prerendering) {
+					document.addEventListener("prerenderingchange", queue, { once: true });
+				} else queue();
+			}
+
+			// Get the other pages ready so moving between them feels instant.
+			(function initPrefetch() {
+				if (inComparison || saveData) return;
+				// Safari reports support for these rules without acting on them, so check
+				// for prerendering itself.
+				if ("prerendering" in document && HTMLScriptElement.supports?.("speculationrules")) {
+					// Fetch the menu's pages now, and render one fully on hover or press.
+					const rules = document.createElement("script");
+					rules.type = "speculationrules";
+					rules.textContent = JSON.stringify({
+						prefetch: [{
+							where: { selector_matches: ".navbar a:not([aria-current])" },
+							eagerness: "immediate",
+						}],
+						prerender: [{
+							where: { and: [
+								{ href_matches: "/*" },
+								{ not: { selector_matches: "[target], [aria-current]" } },
+							] },
+							eagerness: "moderate",
+						}],
+					});
+					document.head.append(rules);
+					return;
+				}
+				// Safari and Firefox: keep a fresh copy in the browser cache. How long
+				// it stays fresh is set in public/_headers.
+				const links = document.querySelectorAll(".navbar a:not([aria-current])");
+				const warm = (link) => fetch(link.href, { priority: "low" }).catch(() => {});
+				links.forEach((link) => {
+					for (const event of ["pointerenter", "touchstart", "focus"]) {
+						link.addEventListener(event, () => warm(link), { passive: true });
+					}
+				});
+				whenIdle(() => links.forEach(warm));
+			})();
+
 			// Modular hover preview. Any element with a [data-preview] attribute
 			// shows a floating image card near the cursor. See Preview.astro.
 			(function initPreview() {
-				if (window.frameElement?.dataset.previewTheme) return;
+				if (inComparison) return;
 				const card = document.createElement("div");
 				card.className = "preview-card";
-				const img = document.createElement("img");
-				card.appendChild(img);
 				document.body.appendChild(card);
 
 				const previewSelector = "[data-preview]";
+				const canHover = matchMedia("(hover: hover)").matches;
+				const cardImages = new Map();
 				let current = null;
 				let hideTimer = null;
+				let pointer = null;
+				let cardWidth = 0;
+				let cardHeight = 0;
 
-				function position(e) {
-					const pad = 16;
-					const cw = card.offsetWidth || 320;
-					const ch = card.offsetHeight || 213;
-					let x = e.clientX + pad;
-					let y = e.clientY + pad;
-					if (x + cw + pad > innerWidth) x = e.clientX - cw - pad;
-					if (y + ch + pad > innerHeight) y = e.clientY - ch - pad;
-					if (x < pad) x = pad;
-					if (y < pad) y = pad;
-					card.style.left = x + "px";
-					card.style.top = y + "px";
+				// Load and decode once; resolves to nothing if the image is unavailable.
+				function loadCard(src, priority = "high") {
+					if (!cardImages.has(src)) {
+						const photo = new Image();
+						photo.fetchPriority = priority;
+						photo.src = src;
+						cardImages.set(src, photo.decode().then(
+							() => ({ photo, tone: tone(photo) }),
+							() => { cardImages.delete(src); },
+						));
+					}
+					return cardImages.get(src);
 				}
 
-				function show(el, e) {
-					const src = el.getAttribute("data-preview");
-					if (!src) return;
+				// Adaptive border: white frame for dark images, black for light.
+				// Cross-origin images taint the canvas, so the read is defensive.
+				function tone(photo) {
+					try {
+						const c = document.createElement("canvas");
+						c.width = 16;
+						c.height = 16;
+						const ctx = c.getContext("2d");
+						ctx.drawImage(photo, 0, 0, 16, 16);
+						const d = ctx.getImageData(0, 0, 16, 16).data;
+						let sum = 0;
+						for (let i = 0; i < d.length; i += 4) {
+							sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+						}
+						return sum / (d.length / 4) < 128 ? "dark-image" : "light-image";
+					} catch (e) {
+						return ""; /* tainted canvas: keep the default border */
+					}
+				}
+
+				function position() {
+					const pad = 16;
+					let x = pointer.clientX + pad;
+					let y = pointer.clientY + pad;
+					if (x + cardWidth + pad > innerWidth) x = pointer.clientX - cardWidth - pad;
+					if (y + cardHeight + pad > innerHeight) y = pointer.clientY - cardHeight - pad;
+					card.style.translate = `${Math.max(x, pad)}px ${Math.max(y, pad)}px`;
+				}
+
+				async function show(el) {
+					// On touch screens a tap opens the modal, so skip the card behind it.
+					if (el === current || (!canHover && el.hasAttribute("data-modal"))) return;
 					clearTimeout(hideTimer);
 					current = el;
-					card.classList.toggle(
-						"square",
-						el.getAttribute("data-preview-shape") === "square",
-					);
-					if (img.getAttribute("src") !== src) {
-						card.classList.remove("dark-image", "light-image");
-						img.src = src;
-						img.alt = el.getAttribute("data-preview-alt") || "";
+					// Wait for this image, so the card never shows the previous one.
+					const loaded = await loadCard(el.dataset.preview);
+					if (current !== el || !loaded) return;
+					if (loaded.photo !== card.firstChild) {
+						loaded.photo.alt = el.dataset.previewAlt || "";
+						card.replaceChildren(loaded.photo);
 					}
-					position(e);
-					card.classList.remove("fading");
+					card.className = ["preview-card", loaded.tone, el.dataset.previewShape].filter(Boolean).join(" ");
+					cardWidth = card.offsetWidth;
+					cardHeight = card.offsetHeight;
+					position();
 					card.classList.add("visible");
 				}
 
 				function hide() {
 					current = null;
+					if (!card.classList.contains("visible")) return;
 					card.classList.remove("visible");
 					card.classList.add("fading");
 					hideTimer = setTimeout(
@@ -237,39 +278,31 @@ const hasPosts =
 
 				document.addEventListener("mouseover", (e) => {
 					const el = e.target.closest && e.target.closest(previewSelector);
-					if (el) show(el, e);
+					if (!el) return;
+					pointer = e;
+					show(el);
 				});
 				document.addEventListener("mouseout", (e) => {
 					const el = e.target.closest && e.target.closest(previewSelector);
 					if (el && !el.contains(e.relatedTarget)) hide();
 				});
 				document.addEventListener("mousemove", (e) => {
-					if (current) position(e);
+					if (!current) return;
+					pointer = e;
+					position();
 				});
 
-				// Adaptive border: white frame for dark images, black for light.
-				// Cross-origin images taint the canvas, so the read is defensive.
-				img.addEventListener("load", () => {
-					try {
-						const c = document.createElement("canvas");
-						c.width = 16;
-						c.height = 16;
-						const ctx = c.getContext("2d");
-						ctx.drawImage(img, 0, 0, 16, 16);
-						const d = ctx.getImageData(0, 0, 16, 16).data;
-						let sum = 0,
-							n = 0;
-						for (let i = 0; i < d.length; i += 4) {
-							sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
-							n++;
+				// Have the small card images ready before the first hover.
+				if (canHover && !saveData) {
+					whenIdle(() => {
+						for (const el of document.querySelectorAll(previewSelector)) {
+							loadCard(el.dataset.preview, "low");
 						}
-						const avg = sum / n;
-						card.classList.toggle("dark-image", avg < 128);
-						card.classList.toggle("light-image", avg >= 128);
-					} catch (e) {
-						/* tainted canvas — keep default border */
-					}
-				});
+					});
+				}
+
+				// The rest is the modal, which only some pages use.
+				if (!document.querySelector("[data-modal]")) return;
 
 				// Modal for <Preview modal> triggers ([data-modal]). When the trigger
 				// is a link, the modal's image and title link out to it instead.
@@ -440,7 +473,6 @@ const hasPosts =
 
 				// Decode ahead of navigation. Reuse the same request on a fast click.
 				const prepared = new Map();
-				const saveData = navigator.connection?.saveData;
 				function prepare(image, priority = "low") {
 					if (!prepared.has(image.preview)) {
 						const photo = new Image();
@@ -465,15 +497,13 @@ const hasPosts =
 						const warmCover = () => cover.compareThemes
 							? preparePages(cover.src)
 							: prepare(cover, "high");
-						if (cover.preview) covers.push(cover);
+						if (cover.preview && !cover.thumb) covers.push(cover);
 						for (const event of ["pointerenter", "focus"]) {
 							trigger.addEventListener(event, warmCover);
 						}
 					}
 					if (covers.length) {
-						const warm = () => covers.forEach((cover) => prepare(cover));
-						if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 1200 });
-						else setTimeout(warm, 200);
+						whenIdle(() => covers.forEach((cover) => prepare(cover)));
 					}
 				}
 
@@ -516,6 +546,11 @@ const hasPosts =
 						}
 						// Keep the current caption and full-size link until the new photo is ready.
 						if (!modalImg.hasAttribute("src")) updateControls(image);
+						// A single image shows its small copy until the full one is ready.
+						if (image.thumb && !photo.complete) {
+							modalImg.src = image.thumb;
+							modalImg.alt = image.alt;
+						}
 						await ready;
 						if (id !== requestId) return;
 						displayPhoto(photo, image.alt);
@@ -590,6 +625,7 @@ const hasPosts =
 					imageLink.removeAttribute("title");
 					media.style.removeProperty("--gallery-ratio");
 					if (images[0]?.ratio) media.style.setProperty("--gallery-ratio", images[0].ratio);
+					media.classList.toggle("sized", !!images[0]?.thumb);
 					const hasLabels = images.some((image) => image.label?.trim());
 					controls.hidden = images.length < 2 && !hasLabels;
 					controls.classList.toggle("labelled", hasLabels);
@@ -741,6 +777,75 @@ const hasPosts =
 				});
 			})();
 		</script>
+	</head>
+	<body>
+		<header class="navbar">
+			<a
+				href="/"
+				class="name"
+				aria-current={pathname === "/" ? "page" : undefined}>Aaron</a
+			>
+			<nav>
+				{
+					hasPosts && (
+						<a
+							href="/blog"
+							aria-current={pathname === "/blog" ? "page" : undefined}
+							class:list={[{ active: pathname.startsWith("/blog") }]}
+						>
+							writing
+						</a>
+					)
+				}
+				<a
+					href="/recommendations"
+					aria-current={pathname === "/recommendations" ? "page" : undefined}
+					class:list={[
+						{ active: pathname.startsWith("/recommendations") },
+					]}>recommendations</a
+				>
+				<a
+					href="/projects"
+					aria-current={pathname === "/projects" ? "page" : undefined}
+					class:list={[
+						{ active: pathname === "/projects" },
+					]}>projects</a
+				>
+				<a
+					href="/contact"
+					aria-current={pathname === "/contact" ? "page" : undefined}
+					class:list={[
+						{ active: pathname === "/contact" },
+					]}>contact</a
+				>
+				<button id="theme-toggle" class="toggle">invert</button>
+			</nav>
+		</header>
+		<slot />
+		<footer class="site-footer">
+			<div class="footer-row">
+				<span>© {years} Aaron Minhas</span>
+				<div class="footer-links">
+					{
+						__BUILD_COMMIT__ && (
+							<span>
+								built from{" "}
+								<a
+									href={`${repoUrl}/commit/${__BUILD_COMMIT__}`}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									{__BUILD_COMMIT__.slice(0, 7)}
+								</a>
+							</span>
+						)
+					}
+					<a href={repoUrl} target="_blank" rel="noopener noreferrer">
+						source
+					</a>
+				</div>
+			</div>
+		</footer>
 	</body>
 </html>
 
@@ -752,6 +857,7 @@ const hasPosts =
 		--text-faint: #717478;
 		--border: #e4e4e2;
 		--link: #0645ad;
+		color-scheme: light;
 	}
 
 	[data-theme="dark"] {
@@ -761,7 +867,11 @@ const hasPosts =
 		--text-faint: #7d7d7d;
 		--border: #252525;
 		--link: #7aa2f7;
+		color-scheme: dark;
 	}
+
+	/* Each font has two files. The small Latin one covers normal text; the full
+	   one downloads only if a page uses a character outside its range. */
 
 	/* JetBrains Mono (SIL OFL, see public/fonts/jetbrains-mono/OFL.txt): the
 	   site's monospace, self-hosted so it looks the same on every device */
@@ -774,10 +884,30 @@ const hasPosts =
 	}
 	@font-face {
 		font-family: "JetBrains Mono";
+		src: url("../assets/fonts/JetBrainsMono-Regular.latin.woff2") format("woff2");
+		font-weight: 400;
+		font-style: normal;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
+	}
+	@font-face {
+		font-family: "JetBrains Mono";
 		src: url("/fonts/jetbrains-mono/JetBrainsMono-Medium.woff2") format("woff2");
 		font-weight: 500;
 		font-style: normal;
 		font-display: swap;
+	}
+	@font-face {
+		font-family: "JetBrains Mono";
+		src: url("../assets/fonts/JetBrainsMono-Medium.latin.woff2") format("woff2");
+		font-weight: 500;
+		font-style: normal;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
 	}
 	@font-face {
 		font-family: "JetBrains Mono";
@@ -788,10 +918,30 @@ const hasPosts =
 	}
 	@font-face {
 		font-family: "JetBrains Mono";
+		src: url("../assets/fonts/JetBrainsMono-SemiBold.latin.woff2") format("woff2");
+		font-weight: 600;
+		font-style: normal;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
+	}
+	@font-face {
+		font-family: "JetBrains Mono";
 		src: url("/fonts/jetbrains-mono/JetBrainsMono-Bold.woff2") format("woff2");
 		font-weight: 700;
 		font-style: normal;
 		font-display: swap;
+	}
+	@font-face {
+		font-family: "JetBrains Mono";
+		src: url("../assets/fonts/JetBrainsMono-Bold.latin.woff2") format("woff2");
+		font-weight: 700;
+		font-style: normal;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
 	}
 
 	/* Libron (SIL OFL, see public/fonts/libron/OFL.txt): the prose font */
@@ -804,10 +954,30 @@ const hasPosts =
 	}
 	@font-face {
 		font-family: "Libron";
+		src: url("../assets/fonts/Libron-Regular.latin.woff2") format("woff2");
+		font-weight: 400;
+		font-style: normal;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
+	}
+	@font-face {
+		font-family: "Libron";
 		src: url("/fonts/libron/Libron-Italic.woff2") format("woff2");
 		font-weight: 400;
 		font-style: italic;
 		font-display: swap;
+	}
+	@font-face {
+		font-family: "Libron";
+		src: url("../assets/fonts/Libron-Italic.latin.woff2") format("woff2");
+		font-weight: 400;
+		font-style: italic;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
 	}
 	@font-face {
 		font-family: "Libron";
@@ -818,23 +988,57 @@ const hasPosts =
 	}
 	@font-face {
 		font-family: "Libron";
+		src: url("../assets/fonts/Libron-Bold.latin.woff2") format("woff2");
+		font-weight: 700;
+		font-style: normal;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
+	}
+	@font-face {
+		font-family: "Libron";
 		src: url("/fonts/libron/Libron-BoldItalic.woff2") format("woff2");
 		font-weight: 700;
 		font-style: italic;
 		font-display: swap;
+	}
+	@font-face {
+		font-family: "Libron";
+		src: url("../assets/fonts/Libron-BoldItalic.latin.woff2") format("woff2");
+		font-weight: 700;
+		font-style: italic;
+		font-display: swap;
+		unicode-range:
+			U+0000-00FF, U+0131, U+0152-0153, U+2010-2027, U+2030,
+			U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2196-2199, U+2212, U+2215;
+	}
+
+	/* Georgia scaled to Libron's proportions, so text keeps its place when
+	   Libron arrives. */
+	@font-face {
+		font-family: "Libron Fallback";
+		src: local("Georgia");
+		size-adjust: 109.6%;
+		ascent-override: 94.9%;
+		descent-override: 23.7%;
+		line-gap-override: 0%;
 	}
 
 	html {
 		--font-mono:
 			"JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", "Consolas",
 			monospace;
-		--font-prose: "Libron", Georgia, serif;
+		--font-prose: "Libron", "Libron Fallback", Georgia, serif;
 		/* width of the content column shared by the navbar, pages and footer */
 		--page-width: 56rem;
 		font-family: var(--font-mono);
-		font-size: 14px;
+		/* 14px, scaling with the visitor's own browser text size */
+		font-size: 87.5%;
 		font-weight: 500;
 		line-height: 1.6;
+		/* keep the column still whether or not a scrollbar is showing */
+		scrollbar-gutter: stable;
 	}
 
 	/* Running text is set in Libron; the menu, headings, labels, lists and
@@ -962,6 +1166,7 @@ const hasPosts =
 
 	@media (max-width: 700px) {
 		.navbar {
+			position: relative;
 			align-items: flex-start;
 			flex-direction: column;
 			gap: 1rem;
@@ -970,7 +1175,21 @@ const hasPosts =
 
 		.navbar nav {
 			flex-wrap: wrap;
-			gap: 0.75rem 1rem;
+			gap: 0 0.75rem;
+		}
+
+		/* taller tap targets, with the space taken back from the margins */
+		.navbar nav a {
+			padding-block: 0.5rem;
+			margin-block: -0.5rem;
+		}
+
+		/* beside the name, rather than wrapping onto a line of its own */
+		.navbar .toggle {
+			position: absolute;
+			top: 1.35rem;
+			right: 1.5rem;
+			padding: 0.35rem 0.75rem;
 		}
 	}
 
@@ -1145,6 +1364,17 @@ const hasPosts =
 		opacity: 1;
 	}
 
+	/* where the opening fade starts from; without it the modal just appears */
+	@starting-style {
+		.preview-modal.open {
+			opacity: 0;
+		}
+
+		.preview-modal.open figure {
+			transform: translateY(8px) scale(0.98);
+		}
+	}
+
 	.preview-modal figure {
 		margin: 0;
 		max-width: min(900px, 92vw);
@@ -1168,6 +1398,15 @@ const hasPosts =
 		max-height: 75vh;
 		object-fit: contain;
 		background: var(--bg);
+	}
+
+	/* Known image shape: hold its space so the modal opens at full size. */
+	.preview-modal figure:has(.sized) {
+		width: min(900px, 92vw);
+	}
+
+	.preview-media.sized img {
+		aspect-ratio: var(--gallery-ratio);
 	}
 
 	.preview-modal figcaption {

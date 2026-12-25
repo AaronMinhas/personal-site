@@ -18,13 +18,19 @@ No automated tests or linter are configured. Treat `npm run build` as the requir
 
 ## Coding Style & Naming Conventions
 
-Follow the existing Astro and TypeScript style: two-space indentation in page/component markup, double quotes, semicolons in scripts, and descriptive camelCase variables. Name components in PascalCase (`Preview.astro`) and routes/assets in lowercase. Prefer scoped `<style>` blocks; reserve `Layout.astro` for genuinely site-wide styles and behavior. The site is set in JetBrains Mono (`--font-mono`) with running text in Libron (`--font-prose`); both are self-hosted under `public/fonts/`; `Layout.astro` applies the prose font to page paragraphs, blog post bodies, and modal text. Reuse theme tokens such as `--bg`, `--text`, `--text-muted`, `--text-faint`, `--border`, and `--link`.
+Follow the existing Astro and TypeScript style: two-space indentation in page/component markup, double quotes, semicolons in scripts, and descriptive camelCase variables. Name components in PascalCase (`Preview.astro`) and routes/assets in lowercase. Prefer scoped `<style>` blocks; reserve `Layout.astro` for genuinely site-wide styles and behavior. The site is set in JetBrains Mono (`--font-mono`) with running text in Libron (`--font-prose`); both are self-hosted: small Latin subsets in `src/assets/fonts/` cover normal text, and the full files in `public/fonts/` download only when a page uses a character outside the subset's `unicode-range`; `Layout.astro` applies the prose font to page paragraphs, blog post bodies, and modal text. Reuse theme tokens such as `--bg`, `--text`, `--text-muted`, `--text-faint`, `--border`, and `--link`.
 
 ## Hover Previews & Tooltips
 
 Use `<Preview>` for image previews attached to words or links. Pass `src` and useful `alt` text; add `href` for a link or `modal` plus optional `title`/`caption` for an enlarged view. Pass both and the click opens the modal, whose image and title link out to `href`. Pass `notes` (an array of plain-text paragraphs, in which `[label](https://…)` becomes a link) for a longer write-up under the caption. Leave `src` off for a text-only modal. Its shared positioning, fading, adaptive border, and modal logic lives in `Layout.astro` and is driven by `data-preview`/`data-modal` attributes. Do not duplicate that script in pages.
 
 Use `<Tooltip term="..." />` for definitions. Add or edit definitions in `src/data/terms.ts`.
+
+Images under `public/images/software/` get a small hover-card copy at build time from `scripts/gallery.mjs`, which also makes the project gallery images and copies the GitHub profile picture. `Preview.astro` picks the copies up automatically.
+
+## Loading Speed
+
+`Layout.astro` fetches the menu's pages ahead of time and, in Chrome, renders one fully on hover. A page can therefore run its scripts before anyone sees it: use `whenIdle` for background downloads, and rely on `syncTheme` rather than reading the theme once. Cache lifetimes are in `public/_headers`; only give a path a long `immutable` lifetime if its filename contains a content hash. When adding a top-level page, add it to the one-minute group there.
 
 ## Section Headings
 

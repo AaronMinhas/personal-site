@@ -46,7 +46,8 @@ const upTo = [
 // bump this when the list above changes
 const upToUpdated = "2026-12-18";
 
-// Always the current GitHub profile picture, so it never needs updating here.
+// The GitHub profile picture. Each build copies the current one to this site
+// (see scripts/gallery.mjs), so it never needs updating here.
 const portraitUrl = "https://github.com/AaronMinhas.png?size=400";
 
 // Monthly summaries, newest first. The section hides itself while empty.
@@ -68,7 +69,6 @@ const longMonth = (month: string) =>
 ---
 
 <Layout title="Aaron Minhas" description="Aaron's digital diary.">
-    <link slot="head" rel="preload" as="image" href={portraitUrl} />
     <PageContainer>
         <section class="block">
             <SectionHeading as="h1">about me</SectionHeading>

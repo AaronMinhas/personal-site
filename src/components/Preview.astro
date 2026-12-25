@@ -8,6 +8,8 @@
 //   <Preview modal title="…" notes={[…]}>homelab</Preview>         (no image: text-only modal)
 // All show/position/fade/modal logic lives once in Layout.astro (initPreview),
 // keyed off [data-preview] / [data-modal] — so this component stays markup-only.
+import generated from "../generated/gallery.json";
+
 interface Props {
   /** Image for the hover card and default modal image. */
   src?: string;
@@ -20,6 +22,7 @@ interface Props {
     label?: string;
     compareThemes?: boolean;
     preview?: string;
+    thumb?: string;
     ratio?: number;
   }[];
   /** ID of an interactive panel to show in place of the modal image. */
@@ -58,9 +61,16 @@ const {
   href,
   modal = false,
 } = Astro.props;
+// Small copy made by scripts/gallery.mjs: the hover card shows it, and the modal
+// holds it in place until the full image is ready.
+const copies: Record<string, { thumb?: string; ratio: number }> = generated;
+const copy = src && copies[src]?.thumb ? copies[src] : undefined;
 const images = modalImages?.length
   ? modalImages
-  : src && imageLabel ? [{ src, alt, label: imageLabel }] : undefined;
+  : modal && src && (copy || imageLabel)
+    ? [{ src, alt, label: imageLabel, ...(copy && { ...copy, preview: src }) }]
+    : undefined;
+const cardImage = copy?.thumb ?? src;
 const imagesData = images && JSON.stringify(images);
 const notesData = notes?.length ? JSON.stringify(notes) : undefined;
 
@@ -76,7 +86,7 @@ const external = isLink ? /^https?:\/\//.test(href!) : false;
     <a
       class:list={["preview-trigger", { clickable }]}
       href={href}
-      data-preview={src}
+      data-preview={cardImage}
       data-modal-images={imagesData}
       data-modal-panel={modalPanel}
       data-modal-tags={tagText}
@@ -96,7 +106,7 @@ const external = isLink ? /^https?:\/\//.test(href!) : false;
   ) : (
     <span
       class:list={["preview-trigger", { clickable }]}
-      data-preview={src}
+      data-preview={cardImage}
       data-modal-images={imagesData}
       data-modal-panel={modalPanel}
       data-modal-tags={tagText}
